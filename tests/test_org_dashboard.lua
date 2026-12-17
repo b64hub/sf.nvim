@@ -1835,4 +1835,55 @@ test_set["navigate: reuses an already-open session instead of stacking a second 
   eq(child.lua_get([[_G.fetched_aliases[#_G.fetched_aliases] ]]), "org2")
 end
 
+test_set["pane focus: active pane gets accent border, inactive pane dims, and <Tab> swaps them"] = function()
+  child.lua([[
+    records = {
+      { alias = "org1", username = "user1", org_type = "production", expiration_date = nil },
+      { alias = "org2", username = "user2", org_type = "sandbox", expiration_date = nil },
+    }
+    dashboard.open(records, { prompt = "Orgs" })
+  ]])
+  child.lua([[vim.wait(60, function() return false end, 50)]])
+
+  child.lua([[
+    GLOBAL_view_window, GLOBAL_list_window = nil, nil
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "SfOrgDashboard" then
+        if vim.wo[win].winbar ~= "" then
+          GLOBAL_view_window = win
+        else
+          GLOBAL_list_window = win
+        end
+      end
+    end
+  ]])
+
+  -- List pane has real focus initially: accent + double (thicker) border,
+  -- view pane dims and keeps the plain configured border style.
+  eq(child.lua_get([[vim.wo[GLOBAL_list_window].winhl]]):find("FloatBorder:SfBorderActive") ~= nil, true)
+  eq(child.lua_get([[vim.wo[GLOBAL_view_window].winhl]]):find("FloatBorder:SfBorderInactive") ~= nil, true)
+  -- nvim_win_get_config resolves named border styles to their char array,
+  -- so compare the list pane's against the view pane's rather than against
+  -- a literal style name/array (also keeps the test honest if the project
+  -- ever changes ACTIVE_BORDER_STYLE's exact glyphs).
+  local view_border_glyphs = table.concat(child.lua_get([[vim.api.nvim_win_get_config(GLOBAL_view_window).border]]))
+  local list_border_glyphs = table.concat(child.lua_get([[vim.api.nvim_win_get_config(GLOBAL_list_window).border]]))
+  eq(list_border_glyphs ~= view_border_glyphs, true)
+
+  -- <Tab> moves focus into the view pane: styling swaps accordingly.
+  child.lua([[vim.api.nvim_input("<Tab>")]])
+  child.lua([[vim.wait(30, function() return false end, 30)]])
+
+  eq(child.lua_get([[vim.wo[GLOBAL_view_window].winhl]]):find("FloatBorder:SfBorderActive") ~= nil, true)
+  eq(child.lua_get([[vim.wo[GLOBAL_list_window].winhl]]):find("FloatBorder:SfBorderInactive") ~= nil, true)
+  -- Border glyphs swapped along with focus: now the view pane is the
+  -- heavier style and the list pane is back to the plain configured one.
+  local view_border_glyphs_after =
+    table.concat(child.lua_get([[vim.api.nvim_win_get_config(GLOBAL_view_window).border]]))
+  local list_border_glyphs_after =
+    table.concat(child.lua_get([[vim.api.nvim_win_get_config(GLOBAL_list_window).border]]))
+  eq(view_border_glyphs_after, list_border_glyphs)
+  eq(list_border_glyphs_after, view_border_glyphs)
+end
+
 return test_set
