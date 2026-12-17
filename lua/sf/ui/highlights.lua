@@ -73,6 +73,11 @@ function M.setup()
   local scratch_color = colors.scratch or accent_muted
 
   set("SfBorder", { fg = accent })
+  -- Split-pane dashboard: the focused pane's border pops in full accent +
+  -- bold, the other pane's border recedes to the same dimmed accent used
+  -- for SfDim, so the active pane reads as highlighted by contrast.
+  set("SfBorderActive", { fg = accent, bold = true })
+  set("SfBorderInactive", { fg = accent_dimmed })
   set("SfTitle", { fg = accent_darkened, bg = accent, bold = true })
   set("SfTableHeader", { fg = shade(accent, 1.25), bold = true, underline = true })
   set("SfDim", { fg = accent_dimmed })

@@ -173,6 +173,24 @@ function dashboard.open(records, opts)
     return right_align_footer(parts, { "? help", "q close" }, geometry_pair.right.width)
   end
 
+  -- Split-pane focus highlight: the pane holding real window focus gets
+  -- the bold accent border (SfBorderActive) plus, when the configured
+  -- border is a named style (not a user-supplied custom char table), a
+  -- heavier double-line glyph set so it reads as "thicker" too. The
+  -- other pane dims to SfBorderInactive so the active one stands out by
+  -- contrast rather than both panes fighting for the same accent color.
+  local configured_border = ui_config.border or "rounded"
+  local pane_border = function(is_active)
+    if is_active and type(configured_border) == "string" then
+      return "double"
+    end
+    return configured_border
+  end
+  local pane_winhl = function(is_active, extra)
+    local border_group = is_active and "SfBorderActive" or "SfBorderInactive"
+    return "Normal:SfNormal,FloatBorder:" .. border_group .. ",FloatTitle:SfTitle,FloatFooter:SfFooter" .. (extra or "")
+  end
+
   local list_win_opts = {
     relative = "editor",
     row = geometry_pair.left.row,
@@ -180,7 +198,7 @@ function dashboard.open(records, opts)
     width = geometry_pair.left.width,
     height = geometry_pair.left.height,
     style = "minimal",
-    border = ui_config.border or "rounded",
+    border = pane_border(true), -- list window opens with real focus
     title = { { " " .. (opts.prompt or "Orgs") .. " ", "SfTitle" } },
     title_pos = "left",
   }
@@ -216,7 +234,7 @@ function dashboard.open(records, opts)
     width = geometry_pair.right.width,
     height = geometry_pair.right.height,
     style = "minimal",
-    border = ui_config.border or "rounded",
+    border = pane_border(false),
     title = { { get_view_title(), "SfTitle" } },
     title_pos = "left",
   }
@@ -257,16 +275,33 @@ function dashboard.open(records, opts)
   -- view -- it's also how a user sees which log line <CR>/D would act on.
   vim.wo[view_window].cursorline = true
 
-  vim.api.nvim_win_set_option(
-    list_window,
-    "winhl",
-    "Normal:SfNormal,FloatBorder:SfBorder,FloatTitle:SfTitle,FloatFooter:SfFooter,CursorLine:Visual"
-  )
+  vim.api.nvim_win_set_option(list_window, "winhl", pane_winhl(true, ",CursorLine:Visual"))
   vim.api.nvim_win_set_option(
     view_window,
     "winhl",
-    "Normal:SfNormal,FloatBorder:SfBorder,FloatTitle:SfTitle,FloatFooter:SfFooter,WinBar:SfNormal,WinBarNC:SfNormal"
+    pane_winhl(false, ",WinBar:SfNormal,WinBarNC:SfNormal")
   )
+
+  -- Re-applied on every WinEnter into either pane (see the autocmds set up
+  -- below) so focus moving via <Tab>, a mouse click, or any other window
+  -- switch keeps the active/inactive styling in sync.
+  local update_pane_focus = function()
+    local current_win = vim.api.nvim_get_current_win()
+    if vim.api.nvim_win_is_valid(list_window) then
+      local list_active = current_win == list_window
+      vim.api.nvim_win_set_config(list_window, { border = pane_border(list_active) })
+      vim.api.nvim_win_set_option(list_window, "winhl", pane_winhl(list_active, ",CursorLine:Visual"))
+    end
+    if vim.api.nvim_win_is_valid(view_window) then
+      local view_active = current_win == view_window
+      vim.api.nvim_win_set_config(view_window, { border = pane_border(view_active) })
+      vim.api.nvim_win_set_option(
+        view_window,
+        "winhl",
+        pane_winhl(view_active, ",WinBar:SfNormal,WinBarNC:SfNormal")
+      )
+    end
+  end
 
   local stop_spinner = function()
     if session.spinner_timer then
@@ -601,6 +636,16 @@ function dashboard.open(records, opts)
     buffer = session.list_buffer,
     callback = on_cursor_move,
   })
+
+  -- Keep the active/inactive pane styling in sync with real window focus,
+  -- however it moves (the <Tab> keymap below, a mouse click, etc.).
+  for _, buffer in ipairs({ session.list_buffer, session.view_buffer }) do
+    vim.api.nvim_create_autocmd("WinEnter", {
+      group = "SfOrgDashboardCursor",
+      buffer = buffer,
+      callback = update_pane_focus,
+    })
+  end
 
   -- Global, works from either pane (the view footer is where it's
   -- advertised, since the list footer only shows pane-scoped keys).
